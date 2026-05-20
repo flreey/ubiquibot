@@ -1,6 +1,6 @@
 import { Context } from "../../types/context";
 
-import { addLabelToIssue, clearAllPriceLabelsOnIssue } from "../../helpers/issue";
+import { addCommentToIssue, addLabelToIssue, clearAllPriceLabelsOnIssue } from "../../helpers/issue";
 import { createLabel, listLabelsForRepo } from "../../helpers/label";
 import { BotConfig } from "../../types/configuration-types";
 import { Label } from "../../types/label";
@@ -67,6 +67,17 @@ export async function onLabelChangeSetPricing(context: Context): Promise<void> {
     return;
   }
 
+  const conflictWarnings = getConflictingRecognizedLabelWarnings(labels, config);
+  if (conflictWarnings.length) {
+    await addCommentToIssue(
+      context,
+      `Warning: conflicting pricing labels detected.\n\n${conflictWarnings
+        .map((warning) => `- ${warning}`)
+        .join("\n")}`,
+      payload.issue.number
+    );
+  }
+
   const minLabels = getMinLabels(recognizedLabels);
 
   if (!minLabels.time || !minLabels.priority) {
@@ -101,6 +112,26 @@ function getRecognizedLabels(labels: Label[], config: BotConfig) {
   );
 
   return { time: recognizedTimeLabels, priority: recognizedPriorityLabels };
+}
+
+export function getConflictingRecognizedLabelWarnings(labels: Label[], config: BotConfig): string[] {
+  const recognizedLabels = getRecognizedLabels(labels, config);
+  const warnings: string[] = [];
+
+  if (recognizedLabels.time.length > 1) {
+    warnings.push(formatConflictWarning("time", recognizedLabels.time));
+  }
+
+  if (recognizedLabels.priority.length > 1) {
+    warnings.push(formatConflictWarning("priority", recognizedLabels.priority));
+  }
+
+  return warnings;
+}
+
+function formatConflictWarning(labelType: "time" | "priority", labels: Label[]): string {
+  const labelNames = labels.map((label) => `"${label.name}"`).join(", ");
+  return `Conflicting ${labelType} labels found: ${labelNames}. The bot will use the cheapest label for pricing; remove the extra ${labelType} label to avoid ambiguity.`;
 }
 
 function getMinLabels(recognizedLabels: { time: Label[]; priority: Label[] }) {
